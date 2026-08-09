@@ -1,12 +1,27 @@
 # ==============================================================================
-# ED1 Gambita Status Panel
+# ED1 Gambita Status Panel - LOCAL PROOF OF CONCEPT, NOT A SUPPORTED SAMPLE
 # ==============================================================================
-# Shows what the Gambita voice assistant on pi-voice is doing, as animated
-# faces. Subscribes to the NanoClaw v1 protocol; publishes nothing to it.
+# Unlike the ed1-*.sample.yaml configs, this is not meant to be copied and run.
+# It is wired to one specific private setup: a voice assistant called Gambita
+# on a host called pi-voice, speaking the NanoClaw v1 MQTT protocol, with
+# Spanish status labels. Point it at anything else and it shows "unknown"
+# forever.
+#
+# It stays in this repo because it is a real working example of driving the
+# ED1 display from external MQTT state, and CI compiles it so it cannot rot.
+# Read it for the technique, not as a starting point.
+#
+# The reusable parts are the two headers under include/: ed1_gambita_state.h
+# (state parsing + watchdog, no ESPHome dependency, host-testable) and
+# ed1_gambita_faces.h (the drawing, templated on the display type). Neither
+# knows anything about this config's topic layout.
+#
+# Shows what the assistant is doing as one of eight animated faces.
+# Subscribes only; publishes nothing to the protocol.
 #
 # Design: homelab repo, docs/superpowers/specs/2026-08-09-ed1-gambita-status-panel-design.md
 #
-# COLOUR CONVENTION - settled on real hardware 2026-08-09 (ED1 Rev 2.3):
+# COLOUR CONVENTION - settled on real hardware 2026-08-09 (ED1 Rev 2.0):
 # a probe drawing Color(255,0,0) / Color(0,255,0) / Color(0,0,255) rendered
 # red / green / blue in that order, so Color(r, g, b) is LITERAL RGB.
 # packages/display.yaml's `use_bgr: true` already corrects the panel.
