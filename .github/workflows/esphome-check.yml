@@ -111,6 +111,7 @@ jobs:
           - ed1-smartir-detector.yaml
           - ed1-wokwi.yaml
           - ed1-hardware-test.yaml
+          - ed1-gambita.yaml
 
     steps:
       - name: Checkout repository
