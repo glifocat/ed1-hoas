@@ -60,6 +60,23 @@ Supports both **Rev 1.0** and **Rev 2.3** boards. See the [hardware reference](h
 | `ed1-stepper-test.yaml` | Stepper motor testing and calibration |
 | `ed1-gpio-test.yaml` | MCP23009 GPIO diagnostic tool |
 
+### Proof of concept (not supported)
+
+`ed1-gambita.yaml` is a personal experiment kept here as a worked example, not
+a config to copy. It drives the display from an external MQTT status topic,
+showing a voice assistant's state as one of eight animated faces — but it is
+hardwired to one private setup (a specific broker, the NanoClaw v1 topic
+layout, Spanish labels), so anywhere else it just shows "unknown".
+
+Two parts of it *are* reusable, both under `include/`:
+
+- `ed1_gambita_state.h` — state parsing and a watchdog with **no ESPHome
+  dependency**, so it compiles and is unit-tested on a normal machine.
+- `ed1_gambita_faces.h` — the drawing, templated on the display type.
+
+`tests/render_faces.cpp` rasterises that real drawing code into an image on
+your laptop, which makes display work reviewable with no board attached.
+
 ### Scene Deck setup
 
 The scene deck turns the ED1 into a physical Home Assistant remote — no

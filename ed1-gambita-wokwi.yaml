@@ -1,0 +1,66 @@
+# ==============================================================================
+# ED1 Gambita Panel - Wokwi demo
+# ==============================================================================
+# Cycles all eight faces every 3 seconds. No MQTT, no secrets - Wokwi cannot
+# reach a LAN broker, so this exists purely to iterate on the drawing.
+#
+# Build: esphome compile ed1-gambita-wokwi.yaml
+# Run:   wokwi-cli wokwi/
+# ==============================================================================
+
+substitutions:
+  device_name: ed1-gambita-wokwi
+  friendly_name: ED1 Gambita Wokwi
+
+packages:
+  colors: !include packages/display-colors.yaml
+  layout: !include packages/display-layout.yaml
+  hardware: !include packages/hardware.yaml
+  display: !include packages/display.yaml
+  fonts: !include packages/fonts.yaml
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.1.0
+  includes:
+    - include/ed1_gambita_state.h
+    - include/ed1_gambita_faces.h
+
+esp32:
+  board: esp32dev
+  cpu_frequency: 160MHZ
+  framework:
+    type: arduino
+
+logger:
+  level: INFO
+
+globals:
+  - id: demo_index
+    type: int
+    restore_value: false
+    initial_value: '0'
+
+interval:
+  - interval: 3s
+    then:
+      - lambda: 'id(demo_index) = (id(demo_index) + 1) % 8;'
+
+display:
+  - id: !extend internal_display
+    update_interval: 100ms
+    lambda: |-
+      static const GambitaState kDemo[8] = {
+        GambitaState::Unknown, GambitaState::Online, GambitaState::Listening,
+        GambitaState::Thinking, GambitaState::Speaking, GambitaState::Error,
+        GambitaState::Offline, GambitaState::Stale,
+      };
+      auto BG = Color(${color_bg});
+      auto MUTED = Color(${color_muted});
+      it.fill(BG);
+      GambitaState st = kDemo[id(demo_index)];
+      gambita_draw_face(it, st, millis());
+      it.horizontal_line(0, ${footer_y}, ${display_width}, MUTED);
+      it.printf(4, ${footer_text_y}, id(pixel_font), MUTED, "demo %d/8",
+                id(demo_index) + 1);
