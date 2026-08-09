@@ -58,14 +58,20 @@ void gambita_round_rect(D &it, int x, int y, int w, int h, int r,
   it.filled_circle(x + w - r - 1, y + h - r - 1, r, c);
 }
 
-// No stroke width either. Offsetting on both axes keeps diagonals solid.
+// No stroke width either. Offset perpendicular to the dominant axis: doing
+// both axes at once fattens the ends into points, which showed up on the
+// closed-eye bars as little arrowheads.
 template <typename D>
 void gambita_thick_line(D &it, int x1, int y1, int x2, int y2, int t,
                         esphome::Color c) {
   const int half = t / 2;
+  const bool steep = (y2 - y1) * (y2 - y1) > (x2 - x1) * (x2 - x1);
   for (int i = -half; i <= half; i++) {
-    it.line(x1, y1 + i, x2, y2 + i, c);
-    it.line(x1 + i, y1, x2 + i, y2, c);
+    if (steep) {
+      it.line(x1 + i, y1, x2 + i, y2, c);
+    } else {
+      it.line(x1, y1 + i, x2, y2 + i, c);
+    }
   }
 }
 
@@ -164,7 +170,9 @@ void gambita_draw_face(D &it, GambitaState st, uint32_t now_ms) {
       // Squinted and shifted, looking away while it works.
       gambita_eyes_squint(it, 48, -4, c);
       gambita_mouth_flat(it, 56, 72, 92, c);
-      gambita_dots(it, 96, 78, now_ms, c);
+      // x=90 keeps the third dot (x+28, r=5) inside the 128px panel; at 96 it
+      // rendered clipped against the right edge.
+      gambita_dots(it, 90, 80, now_ms, c);
       break;
 
     case GambitaState::Speaking: {
@@ -194,15 +202,19 @@ void gambita_draw_face(D &it, GambitaState st, uint32_t now_ms) {
       break;
 
     case GambitaState::Unknown:
-    default:
+    default: {
       // Must never resemble idle: claiming "all well" with no data at all is
-      // the one lie this panel exists to avoid.
-      it.filled_circle(40, 60, 5, c);
-      it.filled_circle(88, 60, 5, c);
-      gambita_thick_line(it, 58, 48, 70, 48, 4, c);
-      gambita_thick_line(it, 70, 48, 70, 62, 4, c);
-      gambita_thick_line(it, 70, 62, 64, 68, 4, c);
-      it.filled_circle(64, 78, 3, c);
+      // the one lie this panel exists to avoid. Deliberately NOT a face -
+      // eyes here read as a face with an expression, which is precisely the
+      // wrong message when there is no information to express.
+      const int t = 6;
+      // Question mark: hook across the top, down the right, into the stem.
+      gambita_thick_line(it, 52, 44, 76, 44, t, c);   // top bar
+      gambita_thick_line(it, 76, 44, 76, 62, t, c);   // right side
+      gambita_thick_line(it, 76, 62, 64, 62, t, c);   // turn in
+      gambita_thick_line(it, 64, 62, 64, 76, t, c);   // stem
+      it.filled_circle(64, 88, 4, c);                 // dot
       break;
+    }
   }
 }
