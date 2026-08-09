@@ -1,0 +1,194 @@
+# ==============================================================================
+# ED1 Gambita Status Panel
+# ==============================================================================
+# Shows what the Gambita voice assistant on pi-voice is doing, as animated
+# faces. Subscribes to the NanoClaw v1 protocol; publishes nothing to it.
+#
+# Design: homelab repo, docs/superpowers/specs/2026-08-09-ed1-gambita-status-panel-design.md
+#
+# COLOUR CONVENTION - settled on real hardware 2026-08-09 (ED1 Rev 2.3):
+# a probe drawing Color(255,0,0) / Color(0,255,0) / Color(0,0,255) rendered
+# red / green / blue in that order, so Color(r, g, b) is LITERAL RGB.
+# packages/display.yaml's `use_bgr: true` already corrects the panel.
+#
+# That makes packages/display-colors.yaml WRONG for every asymmetric colour:
+# it pre-swaps R and B on top of the driver, so its color_error ("0,0,255",
+# intended as red) renders blue and color_warn ("0,255,255", intended as
+# yellow) renders cyan. Only the symmetric entries - bg, text, muted, dim and
+# the green ok - are safe. This config therefore uses literal Color() values
+# for anything asymmetric and takes only the safe entries from the package.
+# ==============================================================================
+
+substitutions:
+  device_name: ed1-gambita
+  friendly_name: ED1 Gambita
+  ap_ssid: ED1-Gambita-Rescue
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  fallback_ap_password: !secret fallback_ap_password
+  api_encryption_key: !secret api_encryption_key
+  ota_password: !secret ota_password
+  # Topic this panel watches. The panel never publishes here.
+  gambita_status_topic: "nanoclaw/v1/devices/pi-voice/status"
+  gambita_events_topic: "nanoclaw/v1/devices/pi-voice/events"
+
+packages:
+  colors: !include packages/display-colors.yaml
+  layout: !include packages/display-layout.yaml
+  core: !include packages/core.yaml
+  hardware: !include packages/hardware.yaml
+  display: !include packages/display.yaml
+  fonts: !include packages/fonts.yaml
+  sensors: !include packages/sensors.yaml
+
+esphome:
+  includes:
+    - include/ed1_gambita_state.h
+    - include/ed1_gambita_faces.h
+
+# MQTT is the primary transport. api: stays for OTA and logs, but ESPHome
+# reboots the ESP every 15 minutes when api: is present and no client connects
+# - which is exactly what happens when MQTT is doing the real work. A panel
+# that reboots every quarter of an hour reads like unstable WiFi.
+api:
+  reboot_timeout: 0s
+
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret ed1_panel_mqtt_user
+  password: !secret ed1_panel_mqtt_password
+  # HA integration goes over the native API; discovery here would just spam.
+  discovery: false
+  topic_prefix: ed1/${device_name}
+  birth_message:
+    topic: ed1/${device_name}/status
+    payload: online
+  will_message:
+    topic: ed1/${device_name}/status
+    payload: offline
+  log_topic: null
+  on_connect:
+    - lambda: 'id(mqtt_ok) = true;'
+  on_disconnect:
+    - lambda: 'id(mqtt_ok) = false;'
+  on_json_message:
+    - topic: ${gambita_status_topic}
+      qos: 1
+      then:
+        - lambda: |-
+            // The protocol is versioned on purpose - respect it rather than
+            // rendering a v2 payload as if it were v1.
+            if (!x["v"].is<int>() || x["v"].as<int>() != 1) {
+              ESP_LOGW("gambita", "ignoring status with unsupported v");
+              return;
+            }
+            // Take values out as const char* and build std::string ourselves;
+            // ArduinoJson's std::string support is a compile-time option and
+            // relying on it here would be a needless portability bet.
+            const char *raw_state = x["state"].as<const char *>();
+            if (raw_state == nullptr) {
+              ESP_LOGW("gambita", "status without a state field");
+              return;
+            }
+            std::string name(raw_state);
+            GambitaState parsed;
+            if (!gambita_parse_state(name, parsed)) {
+              ESP_LOGW("gambita", "unknown state '%s' - keeping previous", name.c_str());
+              return;
+            }
+            id(gambita_state_raw) = name;
+            id(gambita_last_update) = millis();
+            const char *raw_detail = x["detail"].as<const char *>();
+            id(gambita_detail) = raw_detail ? std::string(raw_detail) : std::string();
+            ESP_LOGI("gambita", "state=%s", name.c_str());
+    - topic: ${gambita_events_topic}
+      qos: 1
+      then:
+        - lambda: |-
+            const char *raw_type = x["type"].as<const char *>();
+            if (raw_type == nullptr || std::string(raw_type) != "error") return;
+            id(gambita_state_raw) = "error";
+            id(gambita_last_update) = millis();
+            const char *raw_message = x["message"].as<const char *>();
+            id(gambita_detail) = raw_message ? std::string(raw_message)
+                                             : std::string("error");
+            ESP_LOGW("gambita", "agent error event");
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Madrid
+
+globals:
+  # Last state name accepted from the broker. Empty means "never heard from",
+  # which renders as unknown - deliberately NOT as idle.
+  - id: gambita_state_raw
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # millis() at the last accepted status message. Drives the watchdog.
+  - id: gambita_last_update
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: gambita_detail
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: mqtt_ok
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+display:
+  - id: !extend internal_display
+    # The package default is 1s; a 120ms blink could never land inside that.
+    update_interval: 100ms
+    lambda: |-
+      // Only the symmetric entries of the palette package are trustworthy -
+      // see the colour note at the top of this file.
+      auto BG    = Color(${color_bg});
+      // The package's color_muted (80,80,80) is unreadable on this panel as
+      // soon as it is tilted - verified on hardware. Text gets a bright grey;
+      // only the structural rule keeps a dim one.
+      auto TEXT  = Color(205, 205, 205);
+      auto RULE  = Color(90, 90, 90);
+      auto OK    = Color(0, 255, 0);      // green
+      auto WARN  = Color(255, 140, 0);    // amber, literal RGB
+      const int W = ${display_width};
+      const int PAD = ${padding};
+
+      it.fill(BG);
+
+      // --- HEADER: this is about the ED1's OWN link, never about the Pi.
+      // In error and offline the dot stays green, because the panel is
+      // connected - it is pi-voice that is not. Conflating the two is the
+      // easiest mistake here and the hardest to debug later.
+      it.filled_circle(10, 10, 4, id(mqtt_ok) ? OK : WARN);
+      it.print(20, 6, id(pixel_font), TEXT, id(mqtt_ok) ? "MQTT" : "NO LINK");
+      auto now = id(sntp_time).now();
+      if (now.is_valid()) {
+        it.strftime(W - PAD, 6, id(pixel_font), TEXT, TextAlign::TOP_RIGHT, "%H:%M", now);
+      } else {
+        it.print(W - PAD, 6, id(pixel_font), TEXT, TextAlign::TOP_RIGHT, "--:--");
+      }
+
+      // --- BODY: this is about Gambita.
+      GambitaState st = GambitaState::Unknown;
+      if (!id(gambita_state_raw).empty()) {
+        GambitaState reported;
+        if (gambita_parse_state(id(gambita_state_raw), reported)) {
+          st = gambita_apply_watchdog(reported, millis() - id(gambita_last_update));
+        }
+      }
+      gambita_draw_face(it, st, millis());
+
+      // --- FOOTER
+      it.horizontal_line(0, ${footer_y}, W, RULE);
+      if (!id(mqtt_ok)) {
+        // The face is now a memory, not information. Say so.
+        it.print(PAD, ${footer_text_y}, id(pixel_font), WARN, "last known");
+      } else if (!id(gambita_detail).empty()) {
+        it.printf(PAD, ${footer_text_y}, id(pixel_font), TEXT, "%.20s",
+                  id(gambita_detail).c_str());
+      }
