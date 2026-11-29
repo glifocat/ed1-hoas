@@ -77,6 +77,9 @@ Two parts of it *are* reusable, both under `include/`:
 `tests/render_faces.cpp` rasterises that real drawing code into an image on
 your laptop, which makes display work reviewable with no board attached.
 
+What it does, how to try it and its limits:
+[docs/voice-status-panel.md](docs/voice-status-panel.md).
+
 ### Scene Deck setup
 
 The scene deck turns the ED1 into a physical Home Assistant remote — no
@@ -116,7 +119,7 @@ substitutions:
 packages:
   ed1:
     url: https://github.com/glifocat/ed1-hoas
-    ref: v1.0.1  # pin a release tag (or use main to track latest)
+    ref: v1.1.0  # pin a release tag (or use main to track latest)
     refresh: 1d
     files:
       - packages/display-colors.yaml
@@ -174,6 +177,7 @@ ed1-hoas/
 ├── docs/                          # Hardware reference files
 │   ├── images/                    # Board photos (CC BY-SA 4.0)
 │   └── datasheets/                # Component PDFs
+├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── LICENSE
 └── NOTICE
